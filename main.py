@@ -33,9 +33,35 @@ def get_api_keys():
         
     return synthesia_api_key, azure_sub_key, azure_region
 
-def generate_synthesia_video(api_key, template_id, title, script_text):
+
+def upload_synthesia_audio(api_key, audio_path):
+    """Uploads an audio file to Synthesia and returns the audioUid."""
+    print(f"\nUploading audio file '{audio_path}' to Synthesia...")
+
+    upload_url = "https://upload.api.synthesia.io/v2/scriptAudio"
+    headers = {"Authorization": f"Bearer {api_key}"}
+
+    try:
+        with open(audio_path, "rb") as audio_file:
+            response = requests.post(upload_url, headers=headers, files={"file": audio_file})
+            response.raise_for_status()
+
+            audio_uid = response.json().get("id")
+            print(f"Audio uploaded successfully! Audio UID: {audio_uid}")
+            return audio_uid
+
+    except requests.exceptions.RequestException as e:
+        print(f"An error occurred while uploading the audio to Synthesia: {e}")
+        if e.response:
+            print(f"Response body: {e.response.text}")
+        return None
+    except FileNotFoundError:
+        print(f"Error: The audio file '{audio_path}' was not found.")
+        return None
+
+def generate_synthesia_video(api_key, template_id, title, audio_uid):
     """
-    Generates a video from a template using the Synthesia API.
+    Generates a video from a template using the Synthesia API with custom audio.
     """
     print("\nStarting video generation with Synthesia...")
     
@@ -47,8 +73,7 @@ def generate_synthesia_video(api_key, template_id, title, script_text):
     payload = {
         "templateId": template_id,
         "templateData": {
-            # Assumes the template has a field named 'script'
-            "script": script_text 
+            "script": f"[audio://{audio_uid}]"
         },
         "title": title,
         "test": True # Use test=False for actual video generation
@@ -118,12 +143,23 @@ def main():
     user_input = input("Please enter the simple Persian text for your video: ")
     template_id = input("Please enter your Synthesia Template ID: ")
     video_title = "My AI-Generated Video"
+    audio_filename = "persian_voiceover.wav"
 
-    # 1. Generate video with Synthesia (using the input text as the script)
-    generate_synthesia_video(synthesia_api_key, template_id, video_title, user_input)
+    # 1. Generate a high-quality audio file
+    if not generate_audio(azure_sub_key, azure_region, user_input, audio_filename):
+        sys.exit(1) # Exit if audio generation fails
+
+    # 2. Upload the audio file to Synthesia
+    audio_uid = upload_synthesia_audio(synthesia_api_key, audio_filename)
+    if not audio_uid:
+        os.remove(audio_filename) # Clean up the audio file
+        sys.exit(1) # Exit if audio upload fails
+
+    # 3. Generate video with Synthesia using the uploaded audio
+    generate_synthesia_video(synthesia_api_key, template_id, video_title, audio_uid)
     
-    # 2. Generate a separate, high-quality audio file
-    generate_audio(azure_sub_key, azure_region, user_input)
+    # 4. Clean up the local audio file
+    os.remove(audio_filename)
     
     print("\n--- Process Complete ---")
 
